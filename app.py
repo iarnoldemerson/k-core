@@ -72,7 +72,7 @@ def analyze(residues: list[dict], cutoff: float) -> tuple[nx.Graph, list[dict]]:
             distance = float((delta @ delta) ** 0.5)
             if distance <= cutoff:
                 graph.add_edge(left["key"], right["key"], distance=distance)
-    cores = nx.core_number(graph)
+    cores = batagelj_zaversnik_core_decomposition(graph)
     annotated = []
     for item in residues:
         row = {k: v for k, v in item.items() if k not in ("key", "coord")}
@@ -81,6 +81,59 @@ def analyze(residues: list[dict], cutoff: float) -> tuple[nx.Graph, list[dict]]:
         row["key"] = item["key"]
         annotated.append(row)
     return graph, annotated
+
+
+def batagelj_zaversnik_core_decomposition(graph: nx.Graph) -> dict:
+    """Return every node's core number using Batagelj–Zaversnik's O(n + m) algorithm.
+
+    Nodes are sorted into degree buckets. During the vertex scan, a neighbor's
+    degree is lowered only when it is greater than the current vertex's degree;
+    the resulting degree is that node's coreness.
+    """
+    nodes = list(graph.nodes())
+    n = len(nodes)
+    if n == 0:
+        return {}
+
+    degree = {v: graph.degree[v] for v in nodes}
+    max_degree = max(degree.values())
+    bins = [0] * (max_degree + 1)
+    for d in degree.values():
+        bins[d] += 1
+
+    # Convert degree counts to the first position of each degree bucket.
+    start = 0
+    for d, count in enumerate(bins):
+        bins[d] = start
+        start += count
+
+    vertices = [None] * n
+    position = {}
+    for v in nodes:
+        d = degree[v]
+        position[v] = bins[d]
+        vertices[bins[d]] = v
+        bins[d] += 1
+
+    # Restore bucket starts after the placement pass.
+    for d in range(max_degree, 0, -1):
+        bins[d] = bins[d - 1]
+    bins[0] = 0
+
+    for i in range(n):
+        v = vertices[i]
+        for u in graph.neighbors(v):
+            if degree[u] > degree[v]:
+                du = degree[u]
+                pu = position[u]
+                pw = bins[du]
+                w = vertices[pw]
+                if u != w:
+                    vertices[pu], vertices[pw] = w, u
+                    position[u], position[w] = pw, pu
+                bins[du] += 1
+                degree[u] -= 1
+    return degree
 
 
 def pdb_residue_selector(chain_id: str, number: int, insertion: str) -> str:
